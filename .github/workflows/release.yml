@@ -51,7 +51,7 @@ jobs:
             exit 1
           fi
 
-  build-linux:
+  test:
     needs: prepare
     runs-on: ubuntu-latest
     steps:
@@ -65,7 +65,6 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-          targets: aarch64-unknown-linux-musl, x86_64-unknown-linux-musl
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
@@ -73,23 +72,47 @@ jobs:
       - name: Run tests
         run: vorbere run test
 
-      - name: Build release binaries
-        run: vorbere run release-build
+  build-linux:
+    name: Build ${{ matrix.platform }}
+    needs: prepare
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-amd64
+            target: x86_64-unknown-linux-musl
+          - platform: linux-arm64
+            target: aarch64-unknown-linux-musl
+    steps:
+      - uses: actions/checkout@v4
 
-      - name: Create release archives
-        run: vorbere run release-archives
+      - uses: pirakansa/vorbere@v0
+        with:
+          version: v0.3.1
 
-      - name: Upload Linux release archives
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.platform }}
+
+      - name: Build and archive release binary
+        run: vorbere run ${{ matrix.platform }}-archive
+
+      - name: Upload Linux release archive
         uses: actions/upload-artifact@v4
         with:
-          name: release-linux
-          path: |
-            runtimescaner_linux-amd64.tar.gz
-            runtimescaner_linux-arm64.tar.gz
+          name: release-${{ matrix.platform }}
+          path: runtimescaner_${{ matrix.platform }}.tar.gz
           if-no-files-found: error
 
   publish:
-    needs: [prepare, build-linux]
+    needs: [prepare, test, build-linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
